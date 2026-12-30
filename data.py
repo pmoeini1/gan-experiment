@@ -1,6 +1,4 @@
 """MNIST at 14x14
-
-Run `python data.py` to download the data, print a summary and save a preview.
 """
 
 from pathlib import Path
