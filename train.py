@@ -1,6 +1,6 @@
 """Train one generator against its own discriminator.
 
-    python train.py --model gated_loop --seed 0 --steps 5000
+    python train.py --model gated_loop --seed 1
 
 Writes log.csv, sample grids and checkpoint.pt to outputs/<model>_seed<seed>/.
 """
@@ -18,7 +18,11 @@ from torchvision.utils import save_image
 from data import load_mnist
 from models import GENERATORS, LATENT_DIM, Discriminator, expected_passes, make_generator
 
+# Frozen after the pilot (seed 0). Full runs use new seeds: 1, 2 and 3.
+STEPS = 10_000
+EXIT_COST = 0.001
 EMA_DECAY = 0.999
+
 LOG_FIELDS = ["step", "d_loss", "g_loss", "score_real", "score_fake", "avg_passes", "seconds"]
 
 
@@ -48,8 +52,8 @@ def save_samples(generator, z, path):
 def train(
     model,
     seed=0,
-    steps=5000,
-    exit_cost=0.01,
+    steps=STEPS,
+    exit_cost=EXIT_COST,
     batch_size=128,
     lr=2e-4,
     log_every=100,
@@ -163,8 +167,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train one GAN.")
     parser.add_argument("--model", required=True, choices=list(GENERATORS))
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--steps", type=int, default=5000)
-    parser.add_argument("--exit-cost", type=float, default=0.01, help="cost per expected pass (gated_loop only)")
+    parser.add_argument("--steps", type=int, default=STEPS)
+    parser.add_argument("--exit-cost", type=float, default=EXIT_COST, help="cost per expected pass (gated_loop only)")
     parser.add_argument("--threads", type=int, help="CPU threads to use (default: PyTorch's choice)")
     args = parser.parse_args()
     if args.threads:
