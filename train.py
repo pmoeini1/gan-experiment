@@ -6,6 +6,7 @@ Writes log.csv, sample grids and checkpoint.pt to outputs/<model>_seed<seed>/.
 """
 
 import argparse
+import copy
 import csv
 import time
 from pathlib import Path
@@ -17,6 +18,7 @@ from torchvision.utils import save_image
 from data import load_mnist
 from models import GENERATORS, LATENT_DIM, Discriminator, expected_passes, make_generator
 
+EMA_DECAY = 0.999
 LOG_FIELDS = ["step", "d_loss", "g_loss", "score_real", "score_fake", "avg_passes", "seconds"]
 
 
@@ -26,6 +28,14 @@ def real_batches(images, batch_size, rng):
         order = torch.randperm(len(images), generator=rng)
         for i in range(0, len(images) - batch_size + 1, batch_size):
             yield images[order[i : i + batch_size].to(images.device)]
+
+
+@torch.no_grad()
+def update_average(average, generator, step):
+    """Move the averaged weights a little towards the current ones (faster during the first steps)."""
+    decay = min(EMA_DECAY, (1 + step) / (10 + step))
+    for avg_param, param in zip(average.parameters(), generator.parameters()):
+        avg_param.lerp_(param, 1 - decay)
 
 
 def save_samples(generator, z, path):
@@ -48,7 +58,12 @@ def train(
     device=None,
     images=None,
 ):
-    """Train and return (generator, discriminator, log rows). exit_cost only affects gated_loop."""
+    """Train and return (averaged generator, discriminator, log rows).
+
+    The averaged generator is a running average of the generator's weights. It takes no part in
+    training, but gives steadier results, so samples and scores use it. exit_cost only affects
+    gated_loop.
+    """
     config = dict(model=model, seed=seed, steps=steps, exit_cost=exit_cost, batch_size=batch_size, lr=lr)
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     if images is None:
@@ -57,6 +72,7 @@ def train(
     # Reseeding before each network gives every model the same starting discriminator.
     torch.manual_seed(seed)
     generator = make_generator(model).to(device)
+    average = copy.deepcopy(generator).requires_grad_(False)
     torch.manual_seed(seed)
     discriminator = Discriminator().to(device)
 
@@ -103,6 +119,7 @@ def train(
             total_loss.backward()
             g_opt.step()
             discriminator.requires_grad_(True)
+            update_average(average, generator, step)
 
             if step % log_every == 0 or step == steps:
                 row = {
@@ -121,12 +138,13 @@ def train(
                 log_file.flush()
 
             if step % save_every == 0 or step == steps:
-                save_samples(generator, fixed_z, out_dir / f"samples_{step:06d}.png")
+                save_samples(average, fixed_z, out_dir / f"samples_{step:06d}.png")
                 torch.save(
                     {
                         "config": config,
                         "step": step,
                         "generator": generator.state_dict(),
+                        "generator_average": average.state_dict(),
                         "discriminator": discriminator.state_dict(),
                     },
                     out_dir / "checkpoint.pt",
@@ -138,7 +156,7 @@ def train(
                     flush=True,
                 )
 
-    return generator, discriminator, log
+    return average, discriminator, log
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Score trained generators with one frozen MNIST classifier.
+"""Score trained generators (their averaged weights) with one frozen MNIST classifier.
 
     python evaluate.py                              # every run in outputs/
     python evaluate.py outputs/loop_seed0           # chosen runs
@@ -119,7 +119,7 @@ def evaluate_run(run_dir, classifier, real_features, num_samples=10_000):
     checkpoint = torch.load(run_dir / "checkpoint.pt", map_location=device, weights_only=True)
     model = checkpoint["config"]["model"]
     generator = make_generator(model).to(device).eval()
-    generator.load_state_dict(checkpoint["generator"])
+    generator.load_state_dict(checkpoint["generator_average"])
 
     results = {"config": checkpoint["config"], "step": checkpoint["step"], "num_samples": num_samples}
     for mode in ["weighted", "early_exit"] if model == "gated_loop" else ["standard"]:
